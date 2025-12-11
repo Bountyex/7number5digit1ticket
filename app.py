@@ -1,85 +1,91 @@
 import streamlit as st
 import pandas as pd
-import itertools
+import random
+import numpy as np
 
-st.title("🎯 Exact ONE 5-Match Finder (7-number lottery)")
+st.title("⚡ Ultra-Fast Finder — 10 Unique EXACTLY-ONE 5-Match Results (7-Number Lottery)")
 
 st.write("""
-Upload an Excel file where Column A contains tickets,  
-each ticket is 7 unique numbers between 1–37 (comma-separated).
+Upload an Excel file where Column A contains tickets (7 numbers, comma-separated).
 
-This tool will find **one 7-number combination** that matches:
-- **Exactly ONE ticket with EXACTLY 5 matching numbers**
-- All other tickets must have **≤ 4 matches**
-- No ticket is allowed to match 6 or 7 numbers
+This optimized tool finds **10 unique 7-number combinations**, each satisfying:
+- **Exactly ONE ticket matches exactly 5 numbers**
+- **No ticket matches 6 or 7 numbers**
+- **All other tickets have 0–4 matches only**
+- Fast randomized & vectorized searching (much faster!)
 """)
 
 # -----------------------------
 # File Upload
 # -----------------------------
-file = st.file_uploader("Upload your Excel file", type=["xlsx"])
+file = st.file_uploader("Upload Excel file", type=["xlsx"])
 
 if file:
     df = pd.read_excel(file)
-    tickets = [set(map(int, str(x).split(','))) for x in df.iloc[:, 0]]
+    tickets = [list(map(int, str(x).split(','))) for x in df.iloc[:, 0]]
 
-    st.success(f"Loaded {len(tickets)} tickets.")
+    # Convert to numpy for vectorized speed
+    tickets_np = np.array(tickets)
 
-    # -----------------------------
-    # Function to count matches
-    # -----------------------------
-    def count_matches(combo_set, ticket_set):
-        return len(combo_set & ticket_set)
+    st.success(f"Loaded {len(tickets)} tickets successfully.")
 
     # -----------------------------
-    # Search Start Button
+    # Function: count matches (vectorized)
     # -----------------------------
-    if st.button("Start Searching"):
-        st.write("⏳ Searching... (may take 1–2 minutes)")
+    def count_matches_vectorized(combo):
+        """
+        Vectorized matching of combo against all tickets.
+        Returns array of match counts.
+        """
+        combo_arr = np.array(combo)
+        return np.sum(np.isin(tickets_np, combo_arr), axis=1)
 
+    # -----------------------------
+    # Start Search
+    # -----------------------------
+    if st.button("Start Fast Search"):
+        st.write("⚡ Searching ultra-fast... please wait...")
+
+        results = []
+        seen = set()
+
+        MAX_ITER = 300000   # random search cycles
         numbers = list(range(1, 38))
-        found_combo = None
 
-        # We try all combinations of 7 from 1–37
-        # 10 million total → too large
-        # So we partial scan (adjustable)
-        MAX_CHECK = 200000
+        for _ in range(MAX_ITER):
+            # random 7-number combination
+            combo = tuple(sorted(random.sample(numbers, 7)))
 
-        checked = 0
+            if combo in seen:
+                continue
+            seen.add(combo)
 
-        for combo in itertools.combinations(numbers, 7):
-            combo_set = set(combo)
-            checked += 1
+            match_counts = count_matches_vectorized(combo)
 
-            five_match_count = 0
-            invalid = False
+            # exactly one 5-match?
+            if np.sum(match_counts == 5) != 1:
+                continue
 
-            for t in tickets:
-                m = count_matches(combo_set, t)
+            # no 6 or 7 matches?
+            if np.any(match_counts >= 6):
+                continue
 
-                if m == 5:
-                    five_match_count += 1
-                    if five_match_count > 1:
-                        invalid = True
-                        break
-                elif m >= 6:
-                    invalid = True
-                    break
+            # valid result found
+            results.append(combo)
 
-            if not invalid and five_match_count == 1:
-                found_combo = combo
-                break
-
-            if checked >= MAX_CHECK:
+            if len(results) >= 10:
                 break
 
         # -----------------------------
-        # RESULTS
+        # Show Results
         # -----------------------------
-        if found_combo:
-            st.success("🎉 Combination Found!")
-            st.write("### 🔥 EXACTLY ONE 5-MATCH COMBINATION:")
-            st.code(", ".join(map(str, found_combo)))
+        if results:
+            st.success(f"🎉 Found {len(results)} valid combinations!")
+            st.write("### 🔥 EXACTLY ONE 5-MATCH RESULTS:")
+
+            for i, combo in enumerate(results, 1):
+                st.code(f"{i}: " + ", ".join(map(str, combo)))
+
         else:
-            st.error("No valid combination found in the scanned range.")
-            st.write("Try increasing search depth or rerunning.")
+            st.error("No valid combinations found.")
+            st.info("Try increasing MAX_ITER or rerun.")
